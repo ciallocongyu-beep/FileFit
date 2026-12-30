@@ -4,7 +4,11 @@ const port = Number(process.env.PORT || 4187)
 createServer((req, res) => {
   const url = req.url.split('?')[0]
   const file = url === '/' ? '/index.html' : url
-  if (!/^\/(?:(?:index|FileFit)\.html|lib\/[a-z-]+\.mjs)$/.test(file)) {
+  if (
+    !/^\/(?:(?:index|FileFit)\.html|sw\.js|manifest\.webmanifest|icon-(?:192|512)\.png|lib\/[a-z-]+\.mjs)$/.test(
+      file,
+    )
+  ) {
     res.writeHead(404)
     res.end()
     return
@@ -12,7 +16,13 @@ createServer((req, res) => {
   try {
     const b = readFileSync(new URL('../dist' + file, import.meta.url))
     res.writeHead(200, {
-      'Content-Type': file.endsWith('mjs') ? 'text/javascript' : 'text/html; charset=utf-8',
+      'Content-Type': file.endsWith('js')
+        ? 'text/javascript'
+        : file.endsWith('.png')
+          ? 'image/png'
+          : file.endsWith('.webmanifest')
+            ? 'application/manifest+json'
+            : 'text/html; charset=utf-8',
       'Cache-Control': 'no-cache',
     })
     res.end(b)

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { build } from 'esbuild'
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
@@ -26,7 +27,17 @@ const legal = notices
   .map((path) => path + '\n\n' + read(path))
   .join('\n\n')
   .replace(/<\/script/gi, '<\\/script')
+const worker = await build({
+  entryPoints: ['src/lib/encode-worker.mjs'],
+  target: 'es2022',
+  format: 'iife',
+  platform: 'browser',
+  write: false,
+  minify: true,
+  bundle: true,
+})
 const buildApp = await build({
+  define: { __FITTING_WORKER__: JSON.stringify(worker.outputFiles[0].text) },
   entryPoints: ['src/app.mjs'],
   target: 'es2022',
   platform: 'browser',
@@ -47,10 +58,23 @@ for (const [name, src] of Object.entries(modules)) {
 }
 const base = read('src/index.html')
   .replace('<!--folder-->', () => read('assets/folder.svg'))
-  .replace('<!--css-->', () => '<style>' + read('assets/font.css') + '\n' + read('src/app.css') + '</style>')
+  .replace(
+    '<!--css-->',
+    () =>
+      '<style>' + read('assets/font.css') + '\n' + read('src/app.css') + read('src/upgrade.css') + '</style>',
+  )
   .replace('<!--notices-->', () => '<script type="text/plain" id="legal">' + legal + '</script>')
   .replace('<!--app-->', () => '<script>' + js + '</script>')
-writeFileSync('dist/index.html', base.replace('<!--libs-->', ''))
+const pwa =
+  '<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png">'
+writeFileSync('dist/index.html', base.replace('<!--pwa-->', pwa).replace('<!--libs-->', ''))
+const extra = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png']
+for (const asset of extra) copyFileSync('assets/' + asset, 'dist/' + asset)
+const staticFiles = ['index.html', ...extra, ...Object.keys(modules).map((k) => 'lib/' + k + '.mjs')]
+const sw = read('src/sw.js').replace('__ASSETS__', JSON.stringify(staticFiles))
+const hash = createHash('sha256').update(sw)
+for (const asset of staticFiles) hash.update(readFileSync('dist/' + asset))
+writeFileSync('dist/sw.js', sw.replace('__REVISION__', hash.digest('hex').slice(0, 20)))
 writeFileSync(
   'dist/FileFit.html',
   base.replace('<!--libs-->', () => embedded),

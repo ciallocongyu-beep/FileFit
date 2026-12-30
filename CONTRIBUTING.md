@@ -15,13 +15,16 @@ Update all five dictionaries in `src/lang/`. Use short action labels and give pe
 
 ## Browser tests
 
-Use Python 3, Playwright for Python and Chromium. Run `python -m pip install playwright` and `python -m playwright install chromium` or set `EDGE_PATH` to an existing Chrome or Edge executable. Build the project and run both scripts.
+Use Python 3, Playwright for Python and Chromium. Run `python -m pip install playwright` and `python -m playwright install chromium` or set `EDGE_PATH` to an existing Chrome or Edge executable. Build the project and run the scripts.
 
 ```sh
 python test/browser.py
 python test/batch.py
+python test/upgrade.py
+# With pnpm start running in a separate terminal
+python test/pwa.py
 ```
 
-Set `FILEFIT_URL` to the local preview URL with a trailing slash to test the online layout and lazy modules. The default opens the portable HTML. Set `CAPTURE` to an existing directory outside this repository to capture screenshots.
+Set `FILEFIT_URL` to the local preview URL with a trailing slash to test the online layout and cached modules. The default opens the portable HTML. Set `CAPTURE` to an existing directory outside this repository to capture screenshots.
 
 Before changing a codec, try generated samples with and without audio, a rotated PDF, a static HEIC, multiple same-name files and a target too small to reach. Check the outputs in an independent viewer. Keep browser processing local and preserve the notices in the release.

@@ -1,5 +1,6 @@
+import { fitOnThread } from './fit.mjs'
 import { box, sizes } from '../rules.mjs'
-import { check, encode, moduleFor } from './modules.mjs'
+import { check, encode, moduleFor, encoderCanvas } from './modules.mjs'
 export const formats = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 let heif
 export async function decode(file) {
@@ -45,34 +46,76 @@ export function draw(canvas, im, W, H, opt, pos = {}) {
   ctx.drawImage(im, ...box(im.width, im.height, W, H, opt.fit, pos.x, pos.y))
 }
 
-// Find a measured fit, including the quality endpoints, without padding a small file.
+// Browsers can defer canvas encoding until the page is idle. Run the quality
+// search in a worker, keeping the source canvas intact for a compatibility fallback.
 export async function fitCanvas(canvas, mime, min, max, signal) {
-  let lo = 0.12,
-    hi = 1,
-    best = null
-  for (let i = 0; i < 11; i++) {
-    check(signal)
-    const q = i === 0 ? 1 : i === 1 ? lo : (hi + lo) / 2
-    const b = await encode(canvas, mime, q)
-    if (i === 0 && b.size < min) throw Error('tooSmall')
-    if (b.size <= max) {
-      if (b.size >= min) best = b
-      lo = q
-      if (q === 1 || (b.size >= max * 0.991 && best)) break
-    } else {
-      hi = q
-      if (i === 1) break
+  check(signal)
+  if (
+    globalThis.Worker &&
+    globalThis.OffscreenCanvas?.prototype.convertToBlob &&
+    typeof __FITTING_WORKER__ !== 'undefined'
+  ) {
+    const address = URL.createObjectURL(new Blob([__FITTING_WORKER__], { type: 'text/javascript' }))
+    let worker, image, abort
+    try {
+      worker = new Worker(address)
+      image = await createImageBitmap(canvas)
+      check(signal)
+      return await new Promise((ok, no) => {
+        abort = () => no(Error('cancelled'))
+        signal?.addEventListener('abort', abort, { once: true })
+        worker.onmessage = ({ data }) => (data.error ? no(Error(data.error)) : ok(data.blob))
+        worker.onerror = (event) => {
+          event.preventDefault()
+          no(Error('workerUnavailable'))
+        }
+        worker.onmessageerror = () => no(Error('workerUnavailable'))
+        worker.postMessage({ image, mime, min, max }, [image])
+      })
+    } catch (e) {
+      if (['tooSmall', 'cancelled', 'encodeError'].includes(e.message)) throw e
+    } finally {
+      if (abort) signal?.removeEventListener('abort', abort)
+      image?.close()
+      worker?.terminate()
+      URL.revokeObjectURL(address)
     }
-    if (mime === 'image/png') break
   }
-  return best
+  return fitOnThread(canvas, mime, min, max, signal)
 }
 
 export async function picture(file, opt, max, pos, signal) {
   const image = await decode(file)
-  const canvas = document.createElement('canvas')
+  const canvas = encoderCanvas()
   try {
-    const [W, H] = sizes(image.width, image.height, opt.width, opt.height)
+    const [W, H] = sizes(image.width, image.height, opt.width, opt.height, opt.bounds)
+    // A matching file may have the wrong extension or MIME type. Check the container signature.
+    const magic = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+    const prefix = String.fromCharCode(...magic)
+    const original =
+      magic[0] === 255 && magic[1] === 216 && magic[2] === 255
+        ? 'jpg'
+        : prefix.startsWith('\x89PNG\r\n\x1a\n')
+          ? 'png'
+          : prefix.startsWith('RIFF') && prefix.slice(8) === 'WEBP'
+            ? 'webp'
+            : null
+    if (
+      !opt.strip &&
+      original === opt.format &&
+      W === image.width &&
+      H === image.height &&
+      file.size <= max &&
+      file.size >= opt.min
+    ) {
+      return {
+        blob: file.slice(0, file.size, formats[opt.format]),
+        kept: true,
+        ext: opt.format,
+        info: W + ' × ' + H,
+      }
+    }
+    const floor = opt.bounds === 'atLeast' ? Math.max((opt.width || 0) / W, (opt.height || 0) / H) : 0
     let scale = 1
     for (let i = 0; i < 16; i++) {
       const w = Math.max(1, Math.round(W * scale)),
@@ -87,8 +130,8 @@ export async function picture(file, opt, max, pos, signal) {
         if (!ok) throw Error('encodeError')
         return { blob, ext: opt.format, info: w + ' × ' + h }
       }
-      if (opt.width || opt.height) break
-      scale *= 0.8
+      if (((opt.bounds || 'exact') === 'exact' && (opt.width || opt.height)) || scale <= floor) break
+      scale = Math.max(scale * 0.8, floor)
     }
     throw Error('cannotFit')
   } finally {
@@ -99,7 +142,7 @@ export async function picture(file, opt, max, pos, signal) {
 export async function thumbnail(file) {
   const im = await decode(file)
   try {
-    const canvas = document.createElement('canvas'),
+    const canvas = encoderCanvas(),
       k = Math.min(1, 240 / Math.max(im.width, im.height))
     draw(canvas, im, Math.max(1, Math.round(im.width * k)), Math.max(1, Math.round(im.height * k)), {
       fit: 'contain',
@@ -114,7 +157,7 @@ export async function thumbnail(file) {
   }
 }
 export async function sample() {
-  const c = document.createElement('canvas')
+  const c = encoderCanvas()
   c.width = 1440
   c.height = 1050
   const g = c.getContext('2d')

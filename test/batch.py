@@ -90,6 +90,6 @@ with sync_playwright() as pw:
     if parsed.netloc=='filefit-local.bravebench16.chatgpt.site' and parsed.path.startswith('/cdn-cgi/challenge-platform/'):
         assert method=='GET' or address in failed, 'Host challenge unexpectedly transmitted data'
         continue
-    assert method=='GET' and (address.startswith(('data:','blob:')) or address in [url,url+'?lang=ko'] or address.endswith('/lib/pdf.mjs')), (method,address)
+    assert method=='GET' and (address.startswith(('data:','blob:')) or address in [url,url+'?lang=ko'] or address.endswith(('/lib/pdf.mjs','/sw.js','/manifest.webmanifest','/icon-192.png','/icon-512.png'))), (method,address)
  b.close()
  print("ZIP, privacy, template, crop, invalid size, PDF split and error states passed.")

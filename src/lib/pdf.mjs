@@ -1,4 +1,5 @@
-import { moduleFor, check } from './modules.mjs'
+import { decode, draw } from './image.mjs'
+import { moduleFor, check, encode } from './modules.mjs'
 import { fitCanvas } from './image.mjs'
 import { pageGroups } from '../rules.mjs'
 
@@ -102,6 +103,85 @@ export async function compress(file, opt, progress, signal) {
     const bytes = await out.save()
     if (bytes.length > opt.max) throw Error('cannotFit')
     return [{ ...asFile(bytes, count), flat: true }]
+  } finally {
+    await task.destroy()
+  }
+}
+export async function imagesToPDF(files, progress, signal) {
+  const lib = await moduleFor('pdf')
+  const out = await lib.PDFDocument.create()
+  for (const [n, file] of files.entries()) {
+    check(signal)
+    const im = await decode(file)
+    const canvas = document.createElement('canvas')
+    try {
+      const scale = Math.min(1, 4400 / Math.max(im.width, im.height))
+      const w = Math.max(1, Math.round(im.width * scale)),
+        h = Math.max(1, Math.round(im.height * scale))
+      draw(canvas, im, w, h, { format: 'jpg', fit: 'contain' })
+      const jpeg = await encode(canvas, 'image/jpeg', 0.94)
+      const embed = await out.embedJpg(await jpeg.arrayBuffer())
+      const k = Math.min(0.75, 842 / Math.max(w, h))
+      const page = out.addPage([w * k, h * k])
+      page.drawImage(embed, { x: 0, y: 0, width: w * k, height: h * k })
+    } finally {
+      im.close()
+      canvas.width = 1
+    }
+    progress((n + 1) / (files.length + 1))
+  }
+  check(signal)
+  return [asFile(await out.save(), out.getPageCount())]
+}
+
+export async function pagesToImages(file, opts, progress, signal) {
+  await moduleFor('pdf-worker')
+  const renderer = await moduleFor('renderer')
+  const task = renderer.getDocument({
+    data: new Uint8Array(await file.arrayBuffer()),
+    useWorkerFetch: false,
+    useWasm: false,
+    isEvalSupported: false,
+    stopAtErrors: true,
+    maxImageSize: 32000000,
+  })
+  try {
+    const pdf = await task.promise
+    const selected = pageGroups(opts.range, pdf.numPages).flat()
+    if (selected.length > 100) throw Error('manyPages')
+    const results = []
+    let bytes = 0
+    for (const [n, index] of selected.entries()) {
+      check(signal)
+      const page = await pdf.getPage(index + 1)
+      const canvas = document.createElement('canvas')
+      try {
+        const v = page.getViewport({ scale: 1 })
+        const viewport = page.getViewport({ scale: Math.min(2, 3200 / Math.max(v.width, v.height)) })
+        canvas.width = Math.max(1, Math.round(viewport.width))
+        canvas.height = Math.max(1, Math.round(viewport.height))
+        await page.render({
+          canvasContext: canvas.getContext('2d', { alpha: false }),
+          canvas,
+          viewport,
+          background: 'white',
+        }).promise
+        const blob = await encode(canvas, opts.exportAs === 'jpg' ? 'image/jpeg' : 'image/png', 0.94)
+        bytes += blob.size
+        if (bytes > 300000000) throw Error('manyPages')
+        results.push({
+          blob,
+          ext: opts.exportAs,
+          info: canvas.width + ' × ' + canvas.height,
+          suffix: String(index + 1).padStart(3, '0'),
+        })
+      } finally {
+        canvas.width = 1
+        page.cleanup()
+      }
+      progress((n + 1) / selected.length)
+    }
+    return results
   } finally {
     await task.destroy()
   }

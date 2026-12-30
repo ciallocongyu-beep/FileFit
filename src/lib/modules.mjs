@@ -29,7 +29,17 @@ async function load(name) {
 export function check(signal) {
   if (signal?.aborted) throw Error('cancelled')
 }
+export function encoderCanvas() {
+  return globalThis.OffscreenCanvas?.prototype.convertToBlob
+    ? new OffscreenCanvas(1, 1)
+    : document.createElement('canvas')
+}
 export function encode(canvas, mime, quality) {
+  if (canvas.convertToBlob)
+    return canvas.convertToBlob({ type: mime, quality }).then((blob) => {
+      if (blob.type !== mime) throw Error('encodeError')
+      return blob
+    })
   return new Promise((ok, no) =>
     canvas.toBlob((b) => (b && b.type === mime ? ok(b) : no(Error('encodeError'))), mime, quality),
   )

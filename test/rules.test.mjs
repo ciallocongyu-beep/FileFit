@@ -38,7 +38,11 @@ test('total budget and strict constraints', () => {
   assert.equal(parse('50KB以上').fields.min, 50000)
   assert.equal(parse('최대 500KB').fields.max, 500000)
   assert.equal(parse('100 KB to 1 MB').fields.min, 100000)
-  assert.equal(parse('Max 1MB per photo, 4 MB total').ambiguous, true)
+  assert.deepEqual(parse('Max 1MB per photo, 4 MB total').fields, {
+    scope: 'both',
+    max: 1000000,
+    total: 4000000,
+  })
   assert.equal(parse('PNG or JPG, 500kb').ambiguous, true)
   assert.equal(parse('JPG must be ≤200 KB').fields.max, 200000)
   assert.equal(parse('20KB以上、200KB以下').fields.min, 20000)

@@ -38,3 +38,9 @@ jobs:
           export EDGE_PATH="$(command -v google-chrome)"
           python test/browser.py
           python test/batch.py
+          python test/upgrade.py
+          node scripts/serve.mjs &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 6 --retry-connrefused --retry-delay 1 http://127.0.0.1:4187/ -o /dev/null
+          python test/pwa.py
