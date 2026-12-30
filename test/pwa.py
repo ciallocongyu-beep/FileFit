@@ -1,5 +1,5 @@
 """Verify first install, template navigation, refresh and lazy PDF loading offline."""
-import os
+import os,time
 from playwright.sync_api import sync_playwright,expect
 url=os.getenv("FILEFIT_URL","http://127.0.0.1:4187/")
 with sync_playwright() as p:
@@ -9,7 +9,11 @@ with sync_playwright() as p:
  page.set_default_timeout(9000)
  page.goto(url)
  assert page.locator('link[rel="manifest"]').count()==1
- page.wait_for_function("navigator.serviceWorker.controller !== null",polling=200,timeout=45000)
+ # Poll via the browser protocol so the public site's CSP can continue blocking eval.
+ deadline=time.monotonic()+45
+ while not page.evaluate("navigator.serviceWorker.controller !== null"):
+    assert time.monotonic()<deadline,"The service worker did not take control"
+    page.wait_for_timeout(200)
  assert page.evaluate("navigator.serviceWorker.ready.then(r=>r.active.state)")=='activated'
  assert page.evaluate("async()=>{const r=await caches.match(new URL('./',location.href));return r?.ok&&!r.redirected}")
  assert page.reload().from_service_worker
