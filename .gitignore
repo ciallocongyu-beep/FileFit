@@ -1,0 +1,9 @@
+node_modules/
+.taste-skill/
+dist/
+releases/
+*.log
+.openai/
+.env*
+.DS_Store
+__pycache__/

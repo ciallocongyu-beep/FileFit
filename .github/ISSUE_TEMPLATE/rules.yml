@@ -1,0 +1,16 @@
+name: Suggest a requirement
+description: Share a rule that FileFit should understand.
+body:
+  - type: textarea
+    id: text
+    attributes:
+      label: Paste an anonymous example in your language
+      description: Remove names, ID numbers, links and other private data.
+    validations:
+      required: true
+  - type: textarea
+    id: target
+    attributes:
+      label: Expected format, pixel size, naming and file limits
+    validations:
+      required: true

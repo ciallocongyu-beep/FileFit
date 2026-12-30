@@ -1,0 +1,17 @@
+name: Report a bug
+description: Help us reproduce a conversion, size or translation problem.
+title: "[Bug] "
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, device, FileFit version and language
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: What did you expect and what happened?
+      description: Include the file type, approximate size and a made-up example. Never upload IDs, personal photos or private documents.
+    validations:
+      required: true
